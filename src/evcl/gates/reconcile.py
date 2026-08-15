@@ -32,11 +32,24 @@ class Reconciliation:
 
     @property
     def unaccounted(self) -> int:
-        return self.input_rows - self.accounted
+        """Rows that entered and reached no terminal bucket. Never negative."""
+        return max(0, self.input_rows - self.accounted)
+
+    @property
+    def over_accounted(self) -> int:
+        """Rows counted more than once. A different fault from losing them.
+
+        `input_rows` must be the PRE-dedupe candidate count, because
+        `duplicates_dropped` is one of the exclusion buckets. Passing an
+        already-deduped count and then adding the dropped duplicates back in
+        counts them twice, and the old code reported that as generic
+        under-accounting via a negative number.
+        """
+        return max(0, self.accounted - self.input_rows)
 
     @property
     def ok(self) -> bool:
-        return self.unaccounted == 0
+        return self.accounted == self.input_rows
 
     @property
     def send_ready(self) -> int:
@@ -57,10 +70,15 @@ class Reconciliation:
             lines.append(f"{'':<22}{reason:<18} {n:,}")
         if self.duplicates_dropped:
             lines.append(f"{'':<22}{'duplicate':<18} {self.duplicates_dropped:,}")
-        if not self.ok:
+        if self.unaccounted:
             lines.append(
                 f"{'':<22}cause: {self.unaccounted:,} row(s) entered and reached no "
                 f"terminal disposition"
+            )
+        if self.over_accounted:
+            lines.append(
+                f"{'':<22}cause: {self.over_accounted:,} row(s) double-counted. "
+                f"input_rows must be the pre-dedupe candidate count."
             )
         return "\n".join(lines)
 

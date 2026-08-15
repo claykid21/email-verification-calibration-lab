@@ -162,7 +162,10 @@ def run(
 
     # --- gates -------------------------------------------------------------
     rec_gate = reconcile(
-        input_rows=len(emails),
+        # Pre-dedupe candidate count. `duplicates_dropped` is an exclusion
+        # bucket, so it has to be inside the input total or it gets counted
+        # twice -- once as an input that vanished, once as an exclusion.
+        input_rows=len(emails) + duplicates_dropped,
         dispositions=[d.disposition for d in final],
         duplicates_dropped=duplicates_dropped,
     )
