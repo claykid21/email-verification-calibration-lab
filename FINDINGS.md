@@ -133,6 +133,79 @@ the redactor.
 
 ---
 
+## Finding 5 — two providers, seven addresses, 100% divergence, one confirmed false positive
+
+Both providers run against the same seven addresses. Three are real forwarding
+addresses; four are local parts invented for this test that have never existed.
+Catch-all was disabled at the domain.
+
+| address | truth | MillionVerifier | Reoon (power) |
+|---|---|---|---|
+| `ai.specialist@` | **real** | `ok` → valid | `unknown` |
+| `cloud@` | **real** | `catch_all` | `unknown` |
+| `prithvigtm@` | **real** | `ok` → valid | `unknown` |
+| `ghost5583@` | **fake** | `catch_all` | `unknown` |
+| `nobodyhome2914@` | **fake** | `catch_all` | `unknown` |
+| `absent7106@` | **fake** | **`ok` → valid** | `unknown` |
+| `vacant4438@` | **fake** | `catch_all` | `unknown` |
+
+**Divergence: 7/7. Conflict: 0/7** — the providers differed on every address,
+and none of it was contradictory verdicts, because Reoon never issued one.
+
+### The false positive
+
+`absent7106@prithvigtm.engineer` was invented for this test. It has never
+existed. **MillionVerifier returned `ok`** — its "safe to send" status.
+
+That is a false positive against ground truth we created and control. The same
+provider simultaneously classified `cloud@`, a real forwarding address, as
+`catch_all`. On this infrastructure it has real and fake the wrong way round.
+
+### Reoon abstained, and was right to
+
+Reoon's power-mode response explains itself:
+
+```
+is_forwarded:     True     <- detected the forwarding setup
+can_connect_smtp: None     <- never completed a probe
+is_catch_all:     None
+status:           unknown
+is_safe_to_send:  False
+```
+
+It recognised infrastructure it could not probe reliably and declined to guess.
+That is not a wrong answer. It is a refusal to give one, which is the honest
+output and exactly what the `unknown` → HOLD mapping exists to carry.
+
+**Which one is badly wrong: MillionVerifier**, on this domain, by the only
+standard that settles it — an address we know does not exist, reported as safe.
+
+### Two defects this exposed in our own code
+
+**Routing.** `decide()` dropped `unknown` before counting, so one provider's
+`valid` beside the only other's abstention read as "unanimous valid" and routed
+**READY**. The invented address reached the send list. One opinion is not
+agreement; when a second provider was asked and withheld, at least two must
+answer. Now `uncorroborated_valid`, and the reason names which provider
+abstained. Re-run confirms: all seven HOLD, zero false positives exported.
+
+**Metrics.** The disagreement rate excluded abstentions from the comparison, so
+a run where the providers differed on every single address reported **0.0%
+disagreement**. That number would have gone into a client report. Now split:
+`conflict_rate` for contradictory verdicts, `divergence_rate` for any
+difference including abstention. This run reads conflict 0.0%, divergence
+100.0% — both true, and only the pair is informative.
+
+### Scope
+
+Seven addresses, one domain, on Cloudflare Email Routing — infrastructure that
+forwards rather than hosting mailboxes, which is precisely what Reoon flagged.
+This does **not** establish that MillionVerifier is inaccurate generally. It
+establishes that it produced a confident false positive here, and that a
+pipeline trusting a single provider would have sent to a non-existent address.
+
+---
+
 ## What these findings do not establish
 
 - **One provider, one domain.** Nothing here says other verifiers behave the

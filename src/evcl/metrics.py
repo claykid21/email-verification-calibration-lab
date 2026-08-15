@@ -35,7 +35,19 @@ class ObservationalMetrics:
 
     addresses: int
     provider_calls: int
-    disagreement_rate: float
+    # Two different questions, kept apart because collapsing them hid a
+    # 7-of-7 divergence behind a reported 0.0%.
+    #
+    # conflict_rate:   providers returned contradictory VERDICTS
+    #                  (valid vs invalid vs catch_all). Someone is wrong.
+    # divergence_rate: providers returned different answers at all, counting
+    #                  an abstention as an answer. One saying "safe to send"
+    #                  while the only other says "I cannot tell" is not
+    #                  agreement, and it is the case the routing rule exists
+    #                  for -- so the metric must be able to see it.
+    conflict_rate: float
+    divergence_rate: float
+    abstention_rate: float          # share of calls returning unknown/error
     catch_all_rate: float
     unknown_rate: float
     error_rate: float
@@ -76,17 +88,21 @@ def observational_metrics(ledger_records, decisions) -> ObservationalMetrics:
     for r in ledger_records:
         by_email.setdefault(r["email"], []).append(r)
 
-    disagreed = 0
+    conflicted = 0
+    diverged = 0
     catch_all = 0
     multi = 0
     for _, recs in by_email.items():
-        labels = {r["canonical"] for r in recs if r["canonical"] not in {ERROR, UNKNOWN}}
-        if CATCH_ALL in {r["canonical"] for r in recs}:
+        all_labels = {r["canonical"] for r in recs}
+        verdicts = {l for l in all_labels if l not in {ERROR, UNKNOWN}}
+        if CATCH_ALL in all_labels:
             catch_all += 1
         if len(recs) > 1:
             multi += 1
-            if len(labels) > 1:
-                disagreed += 1
+            if len(verdicts) > 1:
+                conflicted += 1
+            if len(all_labels) > 1:
+                diverged += 1
 
     all_recs = [r for rs in by_email.values() for r in rs]
     lat = [r["latency_ms"] for r in all_recs if r.get("ok")]
@@ -104,7 +120,11 @@ def observational_metrics(ledger_records, decisions) -> ObservationalMetrics:
         # Denominator is addresses seen by >1 provider. Dividing by all
         # addresses would dilute the rate with rows that had no second opinion
         # and could not have disagreed.
-        disagreement_rate=disagreed / multi if multi else 0.0,
+        conflict_rate=conflicted / multi if multi else 0.0,
+        divergence_rate=diverged / multi if multi else 0.0,
+        abstention_rate=(sum(1 for r in all_recs
+                             if r["canonical"] in {UNKNOWN, ERROR}) / len(all_recs)
+                         if all_recs else 0.0),
         catch_all_rate=catch_all / n,
         unknown_rate=unknown / n,
         error_rate=errors / len(all_recs) if all_recs else 0.0,

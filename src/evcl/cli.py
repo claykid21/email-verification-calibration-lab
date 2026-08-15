@@ -121,7 +121,7 @@ def _emit(result, truth: dict[str, str] | None, labels: LabelMap, out_dir: Path,
     print()
     print(f"spend ${obs.cost_usd:.4f}  |  "
           f"cost/completed ${obs.cost_per_completed_classification:.5f}  |  "
-          f"disagreement {obs.disagreement_rate:.1%}")
+          f"conflict {obs.conflict_rate:.1%}  |  divergence {obs.divergence_rate:.1%}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     md = render(obs=obs, acc=acc, reconciliation=result.reconciliation,

@@ -158,3 +158,28 @@ def test_permutations_are_ordered_deduped_and_ascii_folded():
 def test_missing_surname_does_not_emit_duplicate_first_name_variants():
     out = permutations("jane", "", "acme.com")
     assert out == ["jane@acme.com"]
+
+
+def test_lone_valid_beside_an_abstention_is_not_ready():
+    """Regression from a measured false positive, 2026-08-15.
+
+    On an address that had never existed, one provider returned valid while
+    the only other returned unknown, having detected a forwarding setup and
+    declined to probe. Dropping `unknown` before counting made that read as
+    "unanimous valid" and routed a non-existent address to READY.
+    """
+    d = decide("ghost@x.com", {"p1": VALID, "p2": UNKNOWN})
+    assert d.disposition == HOLD
+    assert "uncorroborated_valid" in d.reason
+    assert "p2" in d.reason
+
+
+def test_single_provider_valid_still_ready_when_only_one_was_asked():
+    """Not a regression: with one provider configured, its verdict is all
+    there is. The corroboration rule applies only when a second opinion was
+    actually solicited and withheld."""
+    assert decide("a@x.com", {"p1": VALID}).disposition == READY
+
+
+def test_two_valids_still_ready():
+    assert decide("a@x.com", {"p1": VALID, "p2": VALID}).disposition == READY

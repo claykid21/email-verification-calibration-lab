@@ -68,8 +68,17 @@ def render(
     add(f"- Addresses: {obs.addresses:,}")
     add(f"- Provider calls: {obs.provider_calls:,}")
     add(f"- Escalation calls (ambiguous rows + READY sample): {escalated:,}")
-    add(f"- Provider disagreement rate: **{obs.disagreement_rate:.1%}** "
-        f"(of addresses seen by more than one provider)")
+    add(f"- Provider **conflict** rate: **{obs.conflict_rate:.1%}** "
+        f"(contradictory verdicts; someone is wrong)")
+    add(f"- Provider **divergence** rate: **{obs.divergence_rate:.1%}** "
+        f"(different answers at all, counting an abstention as an answer)")
+    add(f"- Abstention rate: {obs.abstention_rate:.1%} "
+        f"(calls returning unknown or error)")
+    add("")
+    add("_Both rates are over addresses seen by more than one provider. They are "
+        "reported separately because one provider saying \"safe to send\" while "
+        "the only other says \"I cannot tell\" is not agreement, and collapsing "
+        "the two hid exactly that case behind a 0.0%._")
     add(f"- Catch-all rate: {obs.catch_all_rate:.1%}")
     add(f"- Unknown rate: {obs.unknown_rate:.1%}")
     add(f"- Transport/contract error rate: {obs.error_rate:.1%}")

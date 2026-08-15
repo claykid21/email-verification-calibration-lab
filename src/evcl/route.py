@@ -77,6 +77,21 @@ def decide(email: str, labels: dict[str, str], *, escalated: bool = False) -> De
         return out(HOLD, "provider_conflict")
 
     if values == {VALID}:
+        # Corroboration requirement, added after a measured false positive.
+        #
+        # 2026-08-15: on an address that had never existed, MillionVerifier
+        # returned `ok` while Reoon returned `unknown` with is_safe_to_send
+        # false, having detected a forwarding setup and declined to probe.
+        # The old rule dropped `unknown` before counting, so a single valid
+        # beside an abstention read as "unanimous" and routed READY. A
+        # non-existent address reached the send file.
+        #
+        # One provider saying yes while the only other says "I cannot tell"
+        # is not agreement. It is one opinion. When more than one provider was
+        # asked, at least two must actually answer.
+        if len(labels) > 1 and len(verdicts) < 2:
+            abstained = sorted(p for p, l in labels.items() if l in {ERROR, UNKNOWN})
+            return out(HOLD, f"uncorroborated_valid (no verdict from {', '.join(abstained)})")
         return out(READY, "unanimous_valid")
 
     return out(HOLD, "insufficient_evidence")
