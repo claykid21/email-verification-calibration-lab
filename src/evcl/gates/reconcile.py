@@ -1,0 +1,74 @@
+"""Gate 3 — count reconciliation.
+
+input == send_ready + every exclusion reason, summed.
+
+What this catches: rows vanishing. A join that dropped records, a filter that
+silently ate a chunk, a dedupe that was more aggressive than intended.
+
+What this does NOT catch, and the reason Gate 4 exists: a row with the wrong
+label reconciles perfectly. It is present, it is counted, it is in a bucket.
+It is in the wrong bucket. Arithmetic cannot see that. This is exactly the
+Valcat example -- the count reconciled and 24 catch-alls were still sitting
+in send_ready.
+
+Counts come from evcl.io.csvio, which parses. Never from line counting.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Reconciliation:
+    input_rows: int
+    disposition_counts: dict[str, int] = field(default_factory=dict)
+    duplicates_dropped: int = 0
+
+    @property
+    def accounted(self) -> int:
+        return sum(self.disposition_counts.values()) + self.duplicates_dropped
+
+    @property
+    def unaccounted(self) -> int:
+        return self.input_rows - self.accounted
+
+    @property
+    def ok(self) -> bool:
+        return self.unaccounted == 0
+
+    @property
+    def send_ready(self) -> int:
+        return self.disposition_counts.get("READY", 0)
+
+    @property
+    def excluded(self) -> int:
+        return self.accounted - self.send_ready
+
+    def render(self) -> str:
+        status = "ok  " if self.ok else "FAIL"
+        head = (
+            f"RECONCILE  {status}  input={self.input_rows:,}  "
+            f"send_ready={self.send_ready:,}  excluded={self.excluded:,}"
+        )
+        lines = [head]
+        for reason, n in sorted(self.disposition_counts.items(), key=lambda kv: -kv[1]):
+            lines.append(f"{'':<22}{reason:<18} {n:,}")
+        if self.duplicates_dropped:
+            lines.append(f"{'':<22}{'duplicate':<18} {self.duplicates_dropped:,}")
+        if not self.ok:
+            lines.append(
+                f"{'':<22}cause: {self.unaccounted:,} row(s) entered and reached no "
+                f"terminal disposition"
+            )
+        return "\n".join(lines)
+
+
+def reconcile(input_rows: int, dispositions: list[str], duplicates_dropped: int = 0) -> Reconciliation:
+    """Every input row must appear in exactly one terminal bucket."""
+    return Reconciliation(
+        input_rows=input_rows,
+        disposition_counts=dict(Counter(dispositions)),
+        duplicates_dropped=duplicates_dropped,
+    )

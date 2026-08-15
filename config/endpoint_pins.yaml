@@ -1,0 +1,118 @@
+# Gate 1 -- endpoint pins.
+#
+# A pin records what a HUMAN read in the vendor's reference: the endpoint, the
+# auth header, the exact request and response field names, and the day it was
+# read. Nothing may be called without one. See src/evcl/gates/source_pin.py.
+#
+# Why the real providers below are UNPINNED
+# -----------------------------------------
+# Filling these in from recall is precisely the failure this project exists to
+# catch. An endpoint remembered from training data, a field renamed last year,
+# HTTP 200, empty body, zero rows. Writing plausible values here would ship
+# that bug inside the tool built to prevent it.
+#
+# So they ship blank, and the gate refuses to call them, and the pipeline runs
+# on fixtures until a person opens each doc and fills these in. That refusal is
+# the feature.
+#
+# To pin one:
+#   1. Open doc_url. Read the endpoint reference.
+#   2. Fill url, auth_header, request_fields, response_fields, label_field
+#      with the EXACT strings the doc uses. Not near-misses.
+#   3. Set pinned_on to today (ISO). Pins expire after 90 days.
+#   4. Run: python -m evcl pins --check
+#
+# The recorded pricing in config/providers.yaml is a claim from the vendor's
+# page on the date noted there, not a measurement. Cost-per-row comes out of an
+# actual run's ledger.
+
+providers:
+
+  # ---- Fixture provider: pinned, because the contract is ours -------------
+  fixture_a:
+    verify:
+      method: POST
+      url: "fixture://local/verify"
+      auth_header: "X-Fixture-Key"
+      request_fields: ["email"]
+      response_fields: ["email", "status"]
+      label_field: "status"
+      doc_url: "local://tests/fixtures/scenarios.yaml"
+      doc_sha256: "local-fixture-no-remote-doc"
+      pinned_on: "2026-08-15"
+      notes: "Offline replay. Mimics a Kitt-shaped response vocabulary."
+
+  fixture_b:
+    verify:
+      method: POST
+      url: "fixture://local/verify"
+      auth_header: "X-Fixture-Key"
+      request_fields: ["email"]
+      response_fields: ["email", "result"]
+      label_field: "result"
+      doc_url: "local://tests/fixtures/scenarios.yaml"
+      doc_sha256: "local-fixture-no-remote-doc"
+      pinned_on: "2026-08-15"
+      notes: "Offline replay. Deliberately uses 'result', not 'status', so
+              normalization and the pinned-field check are both exercised."
+
+  bounceban_strict:
+    verify:
+      method: POST
+      url: "fixture://local/strict"
+      auth_header: "X-Fixture-Key"
+      request_fields: ["email"]
+      response_fields: ["email", "verdict"]
+      label_field: "verdict"
+      doc_url: "local://tests/fixtures/scenarios.yaml"
+      doc_sha256: "local-fixture-no-remote-doc"
+      pinned_on: "2026-08-15"
+      notes: "Offline stand-in for the escalation provider. Third vocabulary
+              ('verdict'), so a pin borrowed from a primary would fail the
+              response-shape check -- which is the intended behaviour."
+
+  # ---- Real providers: UNPINNED until a human reads the reference ---------
+  kitt:
+    verify:
+      method: ""
+      url: ""
+      auth_header: ""
+      request_fields: []
+      response_fields: []
+      label_field: ""
+      doc_url: "https://trykitt.ai/"
+      doc_sha256: ""
+      pinned_on: "1970-01-01"
+      notes: "UNPINNED. Read the API reference before enabling. Session claimed
+              ~$0.0015/verify vs ~$0.005/found-email (~3.3x, NOT the 10x quoted
+              in the recording) -- re-check on the live pricing page and record
+              the date in providers.yaml."
+
+  leadmagic:
+    verify:
+      method: ""
+      url: ""
+      auth_header: ""
+      request_fields: []
+      response_fields: []
+      label_field: ""
+      doc_url: "https://leadmagic.io/"
+      doc_sha256: ""
+      pinned_on: "1970-01-01"
+      notes: "UNPINNED. Reported to bill only on valid / valid-catch-all --
+              set charges_only_on_hit accordingly once confirmed in the doc."
+
+  bounceban:
+    verify:
+      method: ""
+      url: ""
+      auth_header: ""
+      request_fields: []
+      response_fields: []
+      label_field: ""
+      doc_url: "https://bounceban.com/"
+      doc_sha256: ""
+      pinned_on: "1970-01-01"
+      notes: "UNPINNED. Escalation provider for catch-all and conflict rows only.
+              Vendor claims 85-95% catch-all classification; that is a claim to
+              be measured against the controlled set, not an input to routing."

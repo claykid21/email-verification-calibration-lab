@@ -1,0 +1,114 @@
+"""Evidence report.
+
+Written to survive a hostile read. Rules it follows:
+
+  - Measured numbers and quoted numbers are labelled as such, separately.
+  - Accuracy appears only in the controlled-set section. On unlabelled input
+    there is a disagreement rate and a coverage rate, and no accuracy claim,
+    because none is computable.
+  - What the run could not determine gets its own section rather than a
+    footnote. HOLD counts are a finding, not a gap in the finding.
+"""
+
+from __future__ import annotations
+
+from .metrics import AccuracyMetrics, ObservationalMetrics
+
+
+def render(
+    *,
+    obs: ObservationalMetrics,
+    acc: AccuracyMetrics | None,
+    reconciliation,
+    classify,
+    stats,
+    escalated: int,
+    unmapped: list[tuple[str, str]],
+    blocked: bool,
+) -> str:
+    L: list[str] = []
+    add = L.append
+
+    add("# Email Verification Calibration Lab -- run report")
+    add("")
+    add("## Verdict")
+    add("")
+    add("```")
+    add(reconciliation.render())
+    add(classify.render())
+    add(f"exit {2 if blocked else 0}" + (" -- push blocked" if blocked else " -- gates passed"))
+    add("```")
+    add("")
+
+    add("## Counting")
+    add("")
+    add(f"- Records (real CSV parser): **{stats.records:,}**")
+    add(f"- Physical lines in file: {stats.physical_lines:,}")
+    if stats.inflation:
+        add(f"- **A line-based count (`wc -l`) would have over-reported by "
+            f"{stats.inflation:,} rows.** Embedded newlines in free-text columns.")
+    else:
+        add("- No embedded newlines in this file; both counts agree. The parser is "
+            "still what produced the number.")
+    add("")
+
+    add("## Measured on this run")
+    add("")
+    add(f"- Addresses: {obs.addresses:,}")
+    add(f"- Provider calls: {obs.provider_calls:,}")
+    add(f"- Escalation calls (ambiguous rows + READY sample): {escalated:,}")
+    add(f"- Provider disagreement rate: **{obs.disagreement_rate:.1%}** "
+        f"(of addresses seen by more than one provider)")
+    add(f"- Catch-all rate: {obs.catch_all_rate:.1%}")
+    add(f"- Unknown rate: {obs.unknown_rate:.1%}")
+    add(f"- Transport/contract error rate: {obs.error_rate:.1%}")
+    add(f"- Coverage (reached a verdict): {obs.coverage:.1%}")
+    add(f"- Total spend: ${obs.cost_usd:.4f}")
+    add(f"- **Cost per completed classification: ${obs.cost_per_completed_classification:.5f}**")
+    add(f"- Latency: median {obs.median_latency_ms:.0f} ms, p95 {obs.p95_latency_ms:.0f} ms")
+    add("")
+    add("Routing:")
+    for k, v in sorted(obs.dispositions.items(), key=lambda kv: -kv[1]):
+        add(f"- {k}: {v:,}")
+    add("")
+
+    if acc is not None:
+        add("## Accuracy -- controlled addresses only")
+        add("")
+        add("Computable here and nowhere else: these addresses have known truth.")
+        add("")
+        add(f"- Labelled addresses scored: {acc.labelled_addresses:,}")
+        add(f"- False positives (invalid or catch-all called sendable): "
+            f"**{acc.false_positives:,}** ({acc.false_positive_rate:.1%})")
+        add(f"- False negatives (valid rejected): {acc.false_negatives:,} "
+            f"({acc.false_negative_rate:.1%})")
+        add(f"- True positives: {acc.true_positives:,}")
+        add(f"- True negatives: {acc.true_negatives:,}")
+        add(f"- Catch-all correctly detected: {acc.catch_all_detected:,}")
+        add(f"- Catch-all missed: **{acc.catch_all_missed:,}**")
+        add(f"- Left unresolved on HOLD (neither right nor wrong): {acc.unresolved:,}")
+    else:
+        add("## Accuracy")
+        add("")
+        add("**Not computable on this input.** No truth ledger was supplied, so the "
+            "real status of these addresses is unknown. Disagreement and coverage "
+            "above are measured; accuracy is not, and is therefore not stated.")
+    add("")
+
+    add("## What this run does not establish")
+    add("")
+    add("- Catch-all domains accept mail addressed to anything, including local "
+        "parts nobody has ever used. A positive result against such a domain is a "
+        "statement about the domain, not about the mailbox. Those rows are HOLD.")
+    add("- The escalation provider's published catch-all hit rate is a vendor claim. "
+        "The figures above measure it against controlled truth rather than assuming it.")
+    add("- Pattern ordering in the permutation generator is a prior about naming "
+        "conventions, not a measurement.")
+    add("- Provider pricing is quoted from vendor pages on the date in "
+        "`config/providers.yaml`. Cost per completed classification above is measured.")
+    if unmapped:
+        add(f"- **{len(unmapped)} unmapped provider status value(s) seen** and routed to "
+            f"`unknown`: {unmapped}. Add them to `config/label_map.yaml`.")
+    add("")
+
+    return "\n".join(L)

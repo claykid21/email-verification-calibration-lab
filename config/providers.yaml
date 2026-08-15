@@ -1,0 +1,56 @@
+# Provider runtime config.
+#
+# cost_per_call_usd is a VENDOR CLAIM recorded on the date noted, not a
+# measurement. The number that goes in a client report is
+# cost_per_completed_classification, which comes out of the run ledger.
+#
+# The recording's "10x cheaper to verify than to find" was directionally right
+# and numerically stale: Kitt's published figures work out closer to ~3.3x
+# ($0.0015 verify vs $0.005 found-email). Both are quoted-not-measured until a
+# real run says otherwise.
+
+defaults:
+  max_retries: 3
+  backoff_base_s: 1.5
+  timeout_s: 20.0
+
+providers:
+
+  fixture_a:
+    cost_per_call_usd: 0.0015
+    charges_only_on_hit: false
+    role: primary
+
+  fixture_b:
+    cost_per_call_usd: 0.0015
+    charges_only_on_hit: true
+    role: primary
+
+  kitt:
+    cost_per_call_usd: 0.0015
+    charges_only_on_hit: false
+    role: primary
+    pricing_source: "https://trykitt.ai/pricing"
+    pricing_checked_on: "2026-08-15"
+    enabled: false            # pin first
+
+  leadmagic:
+    cost_per_call_usd: 0.0015
+    charges_only_on_hit: true
+    role: primary
+    pricing_source: "https://leadmagic.io/"
+    pricing_checked_on: "2026-08-15"
+    enabled: false
+
+  bounceban:
+    cost_per_call_usd: 0.0080
+    charges_only_on_hit: false
+    role: escalation          # catch_all / provider_conflict rows ONLY
+    pricing_source: "https://bounceban.com/"
+    pricing_checked_on: "2026-08-15"
+    enabled: false
+
+run:
+  budget_usd: 1.00            # hard ceiling; the run stops rather than overspends
+  classify_sample_rate: 0.25
+  classify_threshold: 0.02

@@ -1,0 +1,63 @@
+# Provider vocabulary -> canonical label.
+#
+# Canonical set: valid | invalid | catch_all | unknown | error
+#
+# Two mappings here are load-bearing and both are easy to get wrong:
+#
+#   valid_risk  -> catch_all   Kitt's name for a catch-all. Reading it as a
+#                              flavour of "valid" is the 24-row delta in
+#                              Valcat's own example.
+#
+#   invalid     -> ...         Several providers return `invalid` to mean "I
+#                              could not determine this". Where a provider
+#                              documents a separate unknown/unverifiable
+#                              status, map THAT to unknown and leave invalid
+#                              meaning genuinely-no-mailbox. Where it does not
+#                              distinguish, prefer unknown: an unresolved
+#                              address belongs on HOLD, not in REJECT.
+#
+# Anything absent from this map becomes `unknown`, never anything sendable.
+# A vendor shipping a new status should cost coverage, not deliverability.
+
+providers:
+
+  fixture_a:
+    valid: valid
+    invalid: invalid
+    valid_risk: catch_all        # the Kitt-shaped trap
+    catch_all: catch_all
+    unknown: unknown
+    timeout: unknown
+
+  fixture_b:
+    deliverable: valid
+    undeliverable: invalid
+    accept_all: catch_all
+    risky: catch_all
+    unknown: unknown
+    do_not_mail: invalid
+
+  bounceban_strict:
+    deliverable: valid
+    undeliverable: invalid
+    risky: catch_all
+    unknown: unknown
+
+  kitt:
+    valid: valid
+    invalid: invalid
+    valid_risk: catch_all
+    unknown: unknown
+
+  leadmagic:
+    valid: valid
+    invalid: invalid
+    catch_all: catch_all
+    valid_catch_all: catch_all
+    unknown: unknown
+
+  bounceban:
+    deliverable: valid
+    undeliverable: invalid
+    unknown: unknown
+    risky: catch_all

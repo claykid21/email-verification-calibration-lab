@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Secrets. Nothing here ever gets committed.
+.env
+*.key
+
+# Run artifacts contain ledgers with provider payloads and address-level
+# verdicts. Local by default; publish a report only after reading it.
+runs/
+
+# The controlled set is generated, not authored:
+#   python tests/make_controlled_set.py
+truth/controlled_addresses.csv
+tests/fixtures/scenarios.yaml
+
+# Never commit a client list.
+*client*.csv
+*leads*.csv
