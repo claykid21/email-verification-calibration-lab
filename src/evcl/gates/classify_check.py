@@ -52,31 +52,53 @@ class ClassifyCheck:
     def ok(self) -> bool:
         return self.delta_rate <= self.threshold
 
-    @property
-    def projected_at_full_volume(self) -> int:
-        """What this delta becomes across the whole READY set, not the sample.
+    MIN_SAMPLE_FOR_PROJECTION = 30
 
-        24 bad rows in a slice is an abstraction. The same rate across four
-        thousand is a frozen sending domain, so the projection is printed
-        rather than left for the reader to work out.
+    def projected_range_at_full_volume(self) -> tuple[int, int] | None:
+        """Wilson 95% interval for bad rows across the whole READY set.
+
+        Returns None below MIN_SAMPLE_FOR_PROJECTION. Projecting a point
+        estimate from 1 bad row in a sample of 6 is not defensible -- the true
+        rate is somewhere between roughly 3% and 60%, and printing a single
+        number implies a precision the sample cannot carry. Below the
+        threshold the gate reports the raw counts and says nothing more.
         """
-        if not self.sampled:
-            return 0
-        return round(self.delta_rate * self.agent_verified)
+        n = self.sampled
+        if n < self.MIN_SAMPLE_FOR_PROJECTION:
+            return None
+        p, z = self.delta_rate, 1.96
+        denom = 1 + z**2 / n
+        centre = (p + z**2 / (2 * n)) / denom
+        half = z * ((p * (1 - p) / n + z**2 / (4 * n**2)) ** 0.5) / denom
+        lo, hi = max(0.0, centre - half), min(1.0, centre + half)
+        return round(lo * self.agent_verified), round(hi * self.agent_verified)
 
     def render(self) -> str:
         status = "ok  " if self.ok else "FAIL"
+        # sampled and passed are both printed. Reporting only "recheck=5"
+        # against "agent_verified=22" reads as 5 of 22 rechecked-and-passed,
+        # when it was 5 of 6 sampled. Two different numbers, one label.
         lines = [
             f"CLASSIFY   {status}  agent_verified={self.agent_verified:,}  "
-            f"recheck={self.recheck_passed:,}  delta={self.delta:,}"
+            f"sampled={self.sampled:,}  passed={self.recheck_passed:,}  delta={self.delta:,}"
         ]
         for cause, n in sorted(self.causes.items(), key=lambda kv: -kv[1]):
             lines.append(f"{'':<22}cause: {cause} ({n:,})")
         if not self.ok:
             lines.append(
-                f"{'':<22}delta_rate={self.delta_rate:.1%} > threshold={self.threshold:.1%}  "
-                f"-> ~{self.projected_at_full_volume:,} bad rows at full volume"
+                f"{'':<22}delta_rate={self.delta_rate:.1%} > threshold={self.threshold:.1%}"
             )
+            rng = self.projected_range_at_full_volume()
+            if rng:
+                lines.append(
+                    f"{'':<22}projected {rng[0]:,}-{rng[1]:,} bad rows across "
+                    f"{self.agent_verified:,} READY (95% CI)"
+                )
+            else:
+                lines.append(
+                    f"{'':<22}sample of {self.sampled} too small to project a rate; "
+                    f"counts only"
+                )
         return "\n".join(lines)
 
 
