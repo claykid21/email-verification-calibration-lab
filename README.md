@@ -4,42 +4,76 @@ A harness for measuring what an email verifier is actually worth on addresses
 whose real status is known, and for blocking a send when the evidence does not
 support it.
 
-## Status: offline fixture demonstration. No provider has been called.
+## Status
 
-Read this before the numbers below, because it changes what they mean.
+Two providers pinned and calling live: **MillionVerifier** and **Reoon**
+(power mode). Three others ship deliberately unpinned. Full measured results in
+[`FINDINGS.md`](FINDINGS.md).
 
-- The gates are built, tested and working.
-- **No live provider adapter exists yet.** Both `calibrate` and `verify`
-  currently load fixtures. `evcl verify leads.csv` does not verify a real list.
-- `ctrl-nca.example` and `ctrl-ca.example` are RFC 2606 reserved names. They
-  are not provisioned domains. Their truth labels and provider responses are
-  assigned by `tests/make_controlled_set.py`.
-- Latency is synthetic jitter. Spend is arithmetic over configured prices, not
-  money that left an account.
-- The disagreements, the catch-all misclassifications and the malformed
-  response were **deliberately planted** to prove the gates catch them.
+Read this before any number below, because it bounds what the numbers mean:
 
-So no accuracy, disagreement, cost or latency figure here describes any real
-provider's performance. Nothing in this repo has calibrated anything yet. What
-it demonstrates is that the gates fire on injected faults.
+- **Live results exist and are real.** Seven addresses on a domain whose true
+  state we control, both providers, catch-all toggled between rounds.
+- **Sample sizes are single digits.** Every result here is an existence proof —
+  this happened, on ground truth — not a rate. Nothing should be extrapolated.
+- **One domain, on Cloudflare Email Routing**, which forwards rather than
+  hosting mailboxes. Corporate estates behind Microsoft 365, Google Workspace
+  and security gateways are not represented.
+- **Cost per row is not established.** MillionVerifier reported `credits: 500`
+  on every call without visibly decrementing; Reoon ran on a free tier. The
+  figure the pipeline prints is list price times call count, not measured spend.
+- **No accuracy score is offered for either provider.** Verdicts varied across
+  identical queries, so a single-run accuracy number would describe one draw.
 
-## What the demonstration run produces
+The offline fixture path still exists and is the default. `evcl verify` runs on
+recorded responses unless `--live` is passed, so every gate can be exercised,
+including its failure modes, without spending anything.
+
+## The headline result
+
+An address invented for the test, which has never existed, reported as safe to
+send:
+
+| address | truth | MillionVerifier | Reoon (power) |
+|---|---|---|---|
+| `absent7106@…` | **does not exist** | **`ok` → valid** | `unknown` |
+
+Outputs diverged on **7 of 7** addresses. Conflict was **0%** — the two never
+contradicted each other, because Reoon issued no verdict at all. It detected a
+forwarding setup (`is_forwarded: true`, `can_connect_smtp: null`) and declined
+to guess.
+
+Those two numbers have to be reported separately. Collapsing them reported
+**0.0% disagreement** on a run where the providers differed on every single
+address — a defect this repo shipped, then found, then fixed.
+
+The false positive reached `READY` on the first run, because a lone `valid`
+beside the only other provider's abstention counted as unanimous. That is now
+`uncorroborated_valid`, and the reason string names who abstained.
+
+## What a run looks like
+
+```
+RECONCILE  ok    input=7  send_ready=0  excluded=7
+                      HOLD               7
+CLASSIFY   ok    agent_verified=0  sampled=0  passed=0  delta=0
+exit 0 -- gates passed
+
+spend $0.0259  |  conflict 0.0%  |  divergence 100.0%
+```
+
+And on the fixture set, where faults are planted on purpose to prove the gates
+fire:
 
 ```
 RECONCILE  ok    input=50  send_ready=22  excluded=28
-                      READY              22
-                      REJECT             14
-                      HOLD               14
 CLASSIFY   FAIL  agent_verified=22  sampled=6  passed=5  delta=1
                       cause: catch_all counted as safe_to_send (1)
-                      delta_rate=16.7% > threshold=2.0%
-                      sample of 6 too small to project a rate; counts only
 exit 2 -- push blocked
 ```
 
-50 synthetic cases. The count reconciled perfectly and a catch-all was sitting
-in the send file anyway — which is the property worth showing, because it is
-the reason two gates exist rather than one.
+The count reconciled perfectly and a catch-all was sitting in the send file
+anyway. That is the reason there are two gates rather than one.
 
 ---
 
@@ -82,20 +116,39 @@ those pinned fields. A 200 that does not contain them is raised as a broken
 contract, not returned as "no result". That is what turns the classic silent
 failure — HTTP 200, empty body, zero rows, no error — into something loud.
 
-The real providers ship **unpinned on purpose**:
+Two providers are pinned from their references. Three ship blank, and stay
+blank until someone opens their docs:
 
 ```
 $ evcl pins --check
+millionverifier.verify   pinned     0d   https://developer.millionverifier.com/
+reoon.verify             pinned     0d   https://www.reoon.com/articles/...
+bounceban.verify         UNPINNED   -    https://bounceban.com/
 kitt.verify              UNPINNED   -    https://trykitt.ai/
 leadmagic.verify         UNPINNED   -    https://leadmagic.io/
-bounceban.verify         UNPINNED   -    https://bounceban.com/
 
 3 endpoint(s) unpinned. Gate 1 will refuse to call them.
+exit 2
 ```
 
-Filling those in from recall is exactly the failure this tool exists to catch.
-So they are blank, and the gate refuses, and the pipeline runs on fixtures
-until a person opens each doc. The refusal is the feature.
+Filling the blanks in from recall is exactly the failure this tool exists to
+catch, so the gate refuses instead — and exits **2**, because a check that
+prints FAIL and returns success is worse than no check. Their status vocabularies
+in `label_map.yaml` are empty for the same reason; unmapped statuses become
+`unknown`, so an unread doc costs coverage and can never cost deliverability.
+
+Two things the live calls taught this gate that reading docs alone did not:
+
+- **The reference can be wrong.** MillionVerifier's published endpoint returns
+  HTTP 301 to a trailing-slash variant. Pinned exactly as documented, every
+  call failed. Redirects are deliberately not followed — a 3xx means the pin is
+  stale, which is the thing the gate is for. A pin is confirmed only once a
+  real call returns a real body.
+- **A provider can serve a weaker check than the one requested.** Reoon defaults
+  to quick mode, which its own docs say marks "all emails including
+  non-existing ones from that domain" as valid. So `verification_mode` is a
+  pinned response field and the client refuses any verdict whose echoed mode
+  differs from the one asked for.
 
 **Gate 2 — counts come from a parser.** `wc -l` is banned. A free-text column
 containing a newline turns one record into six lines, and the row count
@@ -109,6 +162,13 @@ summed`. Catches rows going missing.
 **Gate 4 — sampled re-classification.** A slice of everything routed READY is
 re-checked against evidence the first pass did not use. Catches rows in the
 wrong bucket.
+
+The stricter source must be a **different provider**. Measured: re-querying the
+same one returned a cached domain-level verdict minutes after the domain's real
+behaviour had changed. A same-provider re-check is the first answer served
+twice, and the gate would report agreement while proving only that a cache
+agrees with itself. Configuring an escalation provider that is also a primary
+now raises.
 
 Gates 3 and 4 are not the same test, and that is the entire point. **A
 mislabelled row reconciles perfectly** — it is present, it is counted, it is
@@ -133,58 +193,79 @@ is never bought again, across runs, automatically.
   client's money to feel better.
 - A hard budget ceiling stops the run rather than discovering the overspend
   afterwards.
-- `cost_per_completed_classification` is computed from the ledger, so it is
-  measured, not estimated.
+- `cost_per_completed_classification` is computed from the ledger rather than
+  estimated — but it multiplies a **list price**, and list price is not
+  confirmed spend. See the status block.
 
 ## Run it
+
+Offline, no key, no spend — every gate including its failure modes:
 
 ```bash
 pip install -e ".[dev]"
 
-python tests/make_controlled_set.py     # 50 addresses, known truth
-evcl pins --check                       # Gate 1 status
-evcl calibrate                          # run + score accuracy
-evcl verify leads.csv                   # real list: no accuracy claim
+python tests/make_controlled_set.py     # 50 synthetic cases, known truth
+evcl pins --check                       # Gate 1 status; exit 2 if unpinned
+evcl calibrate                          # fixture run + accuracy scoring
 pytest -q
 ```
 
-Runs offline against fixtures out of the box. No key required to see every
-gate work, including the failures.
+Live, against real providers. Fixture is the default; spending has to be asked
+for explicitly, never done by a forgotten flag:
+
+```bash
+cp .env.example .env                    # add keys; .env is gitignored
+evcl verify leads.csv --live --providers millionverifier reoon \
+     --limit 10 --budget 0.05
+```
+
+`--limit` pilots before volume. `--budget` is a hard ceiling: the run stops
+rather than discovering the overspend afterwards, and everything already bought
+is on disk.
 
 ---
 
-## Roadmap to a real measurement
+## Done, and not done
 
-In order. Each is a separate commit; none of the later claims are made before
-its step lands.
+Done: generic pinned HTTP adapter with auth; `--live` / fixture switch
+defaulting to fixture; two providers pinned from their own references; a
+controlled domain with catch-all toggled between rounds; a live two-provider
+run producing the results above.
 
-1. One generic pinned HTTP provider adapter, with auth.
-2. A `--live` / `--fixture` mode switch, defaulting to fixture.
-3. Pin **one** provider's endpoint and status vocabulary from its own docs.
-4. Provision two genuinely controlled domains — one catch-all on, one off.
-5. Ten-address pilot. Record real cost, latency and outcomes.
-6. Second provider. Only now is disagreement rate meaningful.
-7. Escalation provider, measured against controlled truth.
-8. Clay layer: table schema, conditional-run escalation, export reconciled
-   against the CLI result.
-9. Publish real numbers.
+Not done, and not claimed: a dedicated escalation provider measured against
+controlled truth; a sample large enough to state rates rather than existence
+proofs; confirmed cost per row; any domain that is not Cloudflare-forwarded.
 
 ## What this does not catch
 
 The section that matters more than the one above it.
 
-- **Nothing here has been measured against a real provider.** See the status
-  block at the top. Every figure in this repo today is fixture arithmetic.
+- **Sampling is sampling.** Gate 4 checks 25% of READY rows by default. On the
+  fixture set, three catch-alls were routed READY and the sample caught one.
+  One was enough to block the push, which is the design — but the gate reports
+  a rate, not a list of every bad row. It tells you the file is wrong, not
+  which rows are. Below a sample of 30 it declines to project a rate at all.
 
-- **Sampling is sampling.** Gate 4 checks 25% of READY rows by default. In the
-  run shown above, three catch-alls were routed READY and the sample caught
-  one. One was enough to block the push, which is the design — but the gate
-  reports a rate, not a complete list of every bad row. It tells you the file
-  is wrong. It does not tell you which rows. Below a sample of 30 it declines
-  to project a rate at all.
+- **A provider's abstention is not safety.** Reoon returning `unknown` for
+  every address on a forwarded domain means the run learned nothing about those
+  mailboxes. Coverage went to zero and the pipeline correctly refused to
+  export — but "nothing was sent" and "the list is clean" are different claims,
+  and only the first is supported.
 
-- **The tests are unit tests.** They do not cover a live HTTP call, live/fixture
-  mode selection, or any Clay reconciliation, because none of those exist yet.
+- **The pin proves a human read the doc on the pinned date.** It does not prove
+  the doc was right — the MillionVerifier endpoint in its own reference returns
+  a 301. `doc_sha256` makes drift detectable on a deliberate refresh; it is not
+  checked per call. Pins expire at 90 days.
+
+- **Cached provider verdicts can survive a change in reality.** Measured: a
+  domain-level catch-all classification was still being served after the domain
+  stopped behaving that way, including for addresses never queried before. An
+  `unknown` or `catch_all` may be a fact about a provider's cache rather than
+  about the mailbox, and re-querying that provider will not reveal which.
+
+- **The tests are unit tests.** They cover routing, gates, parsing, exit codes
+  and the corroboration rule. They do not make live HTTP calls, so a provider
+  changing its contract is caught by Gate 1 at runtime, not by CI.
 
 - **The pin proves a human read the doc on the pinned date.** It does not
   prove the doc was right, and it does not re-read it per call. `doc_sha256`
@@ -201,7 +282,8 @@ The section that matters more than the one above it.
 - **Accuracy is not computable on a client list.** No truth, no accuracy.
   `accuracy_metrics()` raises without a truth ledger rather than returning a
   number that would really be an agreement rate. On unlabelled input you get
-  disagreement and coverage, and no accuracy claim appears in the report.
+  conflict, divergence and coverage, and no accuracy claim appears in the
+  report.
 
 - **Controlled domains are not the open internet.** Corporate mail estates
   behind Microsoft 365, Google Workspace, and security gateways behave in ways
@@ -212,9 +294,12 @@ The section that matters more than the one above it.
   based on commonly reported naming conventions. A run against controlled
   addresses says whether it holds for a given domain. Nothing else does.
 
-- **Provider pricing is quoted, not measured.** Figures in
-  `config/providers.yaml` are vendor page claims with the date they were read.
-  The only measured cost figure is cost per completed classification.
+- **Cost per row is not established.** Figures in `config/providers.yaml` are
+  vendor page claims with the date they were read, and one is explicitly marked
+  UNVERIFIED. What the pipeline prints is list price times call count. Real
+  spend was never confirmed: MillionVerifier reported `credits: 500` on every
+  call without visibly decrementing, and Reoon ran on a free tier. Do not quote
+  a cost per row from this repo.
 
 - **The escalation provider's hit rate is a vendor claim.** It is an input to
   be measured here, never an input to routing.
@@ -228,6 +313,12 @@ comes from Nilesh Patil's Clay Bootcamp session on email validation.
 That session stops at catch-all, explicitly: *"I didn't have any solutions for
 catch-all. I didn't even try to find it... so I just stay away from it."*
 
-This project is the part after that sentence. Not a resolver — a measurement
-harness that says how wrong each tool is, and holds back the rows it cannot
-settle.
+This project is the part after that sentence. Not a resolver — a harness for
+finding out where a tool is wrong on addresses whose answer you already know,
+and for holding back the rows it cannot settle.
+
+The live runs caught one provider calling a non-existent address safe to send —
+and three defects in this repo's own code that no test had found: a Gate 4
+re-check that was not independent, a lone `valid` routed READY beside an
+abstention, and a disagreement metric reporting 0.0% on a run that diverged on
+every row. The second list is the one worth having.
