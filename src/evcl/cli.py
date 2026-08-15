@@ -130,6 +130,10 @@ def cmd_pins(args) -> int:
         print(f"\n{bad} endpoint(s) unpinned. Gate 1 will refuse to call them. "
               f"Read the reference, fill the pin, set pinned_on to "
               f"{_dt.date.today().isoformat()}.")
+        # Exit 2, not 0. A gate that prints FAIL and returns success is worse
+        # than no gate: CI reads the exit code, not the text, so "three
+        # providers unpinned" silently becomes a green build.
+        return 2
     return 0
 
 
