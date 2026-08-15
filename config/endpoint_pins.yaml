@@ -75,7 +75,13 @@ providers:
   millionverifier:
     verify:
       method: GET
-      url: "https://api.millionverifier.com/api/v3"
+      # TRAILING SLASH REQUIRED. The published reference shows
+      # https://api.millionverifier.com/api/v3 -- the live server returns
+      # HTTP 301 to /api/v3/ for that exact URL. Verified against the API on
+      # 2026-08-15; see notes. Left unfollowed on purpose so the mismatch is
+      # visible rather than silently papered over by a redirect-following
+      # client.
+      url: "https://api.millionverifier.com/api/v3/"
       # Auth is a QUERY PARAMETER named `api`, not a header. This is exactly
       # the kind of detail a model gets wrong by defaulting to
       # `Authorization: Bearer` -- which would return 200 with an error body.
@@ -98,7 +104,12 @@ providers:
               -- ok / invalid / disposable / catch_all / unknown. Docs classify
               catch_all and unknown as RISKY, explicitly not safe to send,
               which matches this project's routing. `timeout` is optional
-              (2-60s, default 20)."
+              (2-60s, default 20).
+              CORRECTION 2026-08-15: the doc URL lacks the trailing slash the
+              live endpoint requires. Pinning it exactly as documented produced
+              HTTP 301 on every call and zero verdicts. Reading the reference
+              is necessary and not sufficient -- the pin is only confirmed once
+              a real call has returned a real body."
 
   # ---- Real providers: UNPINNED until a human reads the reference ---------
   kitt:

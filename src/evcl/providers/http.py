@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 
-from ..gates.source_pin import EndpointPin
+from ..gates.source_pin import EndpointPin, PinViolation
 from .base import MissingCredential, Provider
 
 
@@ -46,6 +46,20 @@ class HttpProvider(Provider):
                 f"(gitignored) or export it. Refusing to call without credentials."
             )
         return key
+
+    def _redact(self, text: str) -> str:
+        """Strip the credential from anything that might be stored or printed.
+
+        Providers that authenticate by query parameter put the key in the URL,
+        and httpx puts the URL in its exception messages. Those messages are
+        written to the run ledger, so without this the key lands in a file on
+        disk -- which is how a secret escapes even when .env is gitignored.
+        Every error string and evidence payload passes through here.
+        """
+        key = os.environ.get(self.env_var, "").strip()
+        if key and key in text:
+            text = text.replace(key, "***REDACTED***")
+        return text
 
     def _call(self, pin: EndpointPin, email: str) -> dict[str, Any]:
         key = self._key()
@@ -70,18 +84,38 @@ class HttpProvider(Provider):
         else:
             headers[pin.auth_header] = key
 
-        if method == "GET":
-            resp = self._client.get(pin.url, params={**params, **payload}, headers=headers)
-        else:
-            resp = self._client.request(method, pin.url, params=params,
-                                        json=payload, headers=headers)
+        try:
+            if method == "GET":
+                resp = self._client.get(pin.url, params={**params, **payload}, headers=headers)
+            else:
+                resp = self._client.request(method, pin.url, params=params,
+                                            json=payload, headers=headers)
+        except Exception as exc:
+            raise type(exc)(self._redact(str(exc))) from None
 
-        # 429 and 5xx raise so the base class retries with backoff. 4xx other
-        # than 429 raise too, but the base class will exhaust its retries and
-        # record an explicit error row rather than dropping the address.
-        if resp.status_code == 429:
-            raise httpx.HTTPStatusError("429 rate limited", request=resp.request, response=resp)
-        resp.raise_for_status()
+        # Redirects are NOT followed, and that is deliberate. A 3xx means the
+        # pinned URL is not the real one, which is a stale pin -- exactly what
+        # Gate 1 is for. Following it silently would produce correct results
+        # today while the pin quietly rotted, and hide the day the redirect
+        # stops pointing somewhere benign. Fail loudly and name the fix.
+        if resp.is_redirect:
+            target = resp.headers.get("location", "?")
+            raise PinViolation(
+                f"{self.name}.{self.endpoint_name}: pinned URL {pin.url} returned "
+                f"HTTP {resp.status_code} redirecting to {self._redact(target)!r}. "
+                f"The pin does not match the live endpoint. Update `url` in "
+                f"endpoint_pins.yaml and re-read {pin.doc_url}."
+            )
+
+        # 429 and 5xx raise so the base class retries with backoff. Other 4xx
+        # raise too; the base class exhausts retries and records an explicit
+        # error row rather than dropping the address.
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise httpx.HTTPStatusError(
+                self._redact(str(exc)), request=exc.request, response=exc.response
+            ) from None
 
         try:
             body = resp.json()
@@ -90,9 +124,11 @@ class HttpProvider(Provider):
             # it as a decode failure rather than an empty verdict keeps it out
             # of the "no result" bucket where it would look like a clean miss.
             raise ValueError(
-                f"{self.name}: HTTP {resp.status_code} with non-JSON body "
-                f"({resp.headers.get('content-type', 'unknown')}). "
-                f"First 200 chars: {resp.text[:200]!r}"
+                self._redact(
+                    f"{self.name}: HTTP {resp.status_code} with non-JSON body "
+                    f"({resp.headers.get('content-type', 'unknown')}). "
+                    f"First 200 chars: {resp.text[:200]!r}"
+                )
             ) from exc
 
         return body
