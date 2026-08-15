@@ -1,21 +1,45 @@
 # Email Verification Calibration Lab
 
-Measures what an email verifier is actually worth on addresses whose real
-status is known, then blocks a send when the evidence does not support it.
+A harness for measuring what an email verifier is actually worth on addresses
+whose real status is known, and for blocking a send when the evidence does not
+support it.
+
+## Status: offline fixture demonstration. No provider has been called.
+
+Read this before the numbers below, because it changes what they mean.
+
+- The gates are built, tested and working.
+- **No live provider adapter exists yet.** Both `calibrate` and `verify`
+  currently load fixtures. `evcl verify leads.csv` does not verify a real list.
+- `ctrl-nca.example` and `ctrl-ca.example` are RFC 2606 reserved names. They
+  are not provisioned domains. Their truth labels and provider responses are
+  assigned by `tests/make_controlled_set.py`.
+- Latency is synthetic jitter. Spend is arithmetic over configured prices, not
+  money that left an account.
+- The disagreements, the catch-all misclassifications and the malformed
+  response were **deliberately planted** to prove the gates catch them.
+
+So no accuracy, disagreement, cost or latency figure here describes any real
+provider's performance. Nothing in this repo has calibrated anything yet. What
+it demonstrates is that the gates fire on injected faults.
+
+## What the demonstration run produces
 
 ```
 RECONCILE  ok    input=50  send_ready=22  excluded=28
                       READY              22
                       REJECT             14
                       HOLD               14
-CLASSIFY   FAIL  agent_verified=22  recheck=5  delta=1
+CLASSIFY   FAIL  agent_verified=22  sampled=6  passed=5  delta=1
                       cause: catch_all counted as safe_to_send (1)
-                      delta_rate=16.7% > threshold=2.0%  -> ~4 bad rows at full volume
+                      delta_rate=16.7% > threshold=2.0%
+                      sample of 6 too small to project a rate; counts only
 exit 2 -- push blocked
 ```
 
-That is a real run. The count reconciled perfectly. A catch-all address was
-sitting in the send file anyway, and only the second gate saw it.
+50 synthetic cases. The count reconciled perfectly and a catch-all was sitting
+in the send file anyway — which is the property worth showing, because it is
+the reason two gates exist rather than one.
 
 ---
 
@@ -129,15 +153,38 @@ gate work, including the failures.
 
 ---
 
+## Roadmap to a real measurement
+
+In order. Each is a separate commit; none of the later claims are made before
+its step lands.
+
+1. One generic pinned HTTP provider adapter, with auth.
+2. A `--live` / `--fixture` mode switch, defaulting to fixture.
+3. Pin **one** provider's endpoint and status vocabulary from its own docs.
+4. Provision two genuinely controlled domains — one catch-all on, one off.
+5. Ten-address pilot. Record real cost, latency and outcomes.
+6. Second provider. Only now is disagreement rate meaningful.
+7. Escalation provider, measured against controlled truth.
+8. Clay layer: table schema, conditional-run escalation, export reconciled
+   against the CLI result.
+9. Publish real numbers.
+
 ## What this does not catch
 
 The section that matters more than the one above it.
+
+- **Nothing here has been measured against a real provider.** See the status
+  block at the top. Every figure in this repo today is fixture arithmetic.
 
 - **Sampling is sampling.** Gate 4 checks 25% of READY rows by default. In the
   run shown above, three catch-alls were routed READY and the sample caught
   one. One was enough to block the push, which is the design — but the gate
   reports a rate, not a complete list of every bad row. It tells you the file
-  is wrong. It does not tell you which rows.
+  is wrong. It does not tell you which rows. Below a sample of 30 it declines
+  to project a rate at all.
+
+- **The tests are unit tests.** They do not cover a live HTTP call, live/fixture
+  mode selection, or any Clay reconciliation, because none of those exist yet.
 
 - **The pin proves a human read the doc on the pinned date.** It does not
   prove the doc was right, and it does not re-read it per call. `doc_sha256`

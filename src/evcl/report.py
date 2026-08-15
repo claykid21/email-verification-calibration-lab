@@ -25,12 +25,20 @@ def render(
     escalated: int,
     unmapped: list[tuple[str, str]],
     blocked: bool,
+    mode: str = "fixture",
 ) -> str:
     L: list[str] = []
     add = L.append
 
     add("# Email Verification Calibration Lab -- run report")
     add("")
+    if mode != "live":
+        add("> **OFFLINE FIXTURE DEMONSTRATION -- no provider was called.**")
+        add("> Responses, latencies and costs below are replayed from")
+        add("> `tests/fixtures/scenarios.yaml`, not measured. The control domains are")
+        add("> RFC 2606 reserved names, not provisioned mail infrastructure. Nothing")
+        add("> here describes any real provider's performance.")
+        add("")
     add("## Verdict")
     add("")
     add("```")
@@ -52,8 +60,11 @@ def render(
             "still what produced the number.")
     add("")
 
-    add("## Measured on this run")
+    add("## Observed on this run" if mode != "live" else "## Measured on this run")
     add("")
+    if mode != "live":
+        add("_Fixture values, not measurements. Replayed from recorded responses._")
+        add("")
     add(f"- Addresses: {obs.addresses:,}")
     add(f"- Provider calls: {obs.provider_calls:,}")
     add(f"- Escalation calls (ambiguous rows + READY sample): {escalated:,}")
@@ -76,6 +87,11 @@ def render(
         add("## Accuracy -- controlled addresses only")
         add("")
         add("Computable here and nowhere else: these addresses have known truth.")
+        if mode != "live":
+            add("")
+            add("**These figures score the fixtures against themselves.** The faults "
+                "below were planted by `tests/make_controlled_set.py` to prove the "
+                "gates detect them. They are not a provider's error rate.")
         add("")
         add(f"- Labelled addresses scored: {acc.labelled_addresses:,}")
         add(f"- False positives (invalid or catch-all called sendable): "
