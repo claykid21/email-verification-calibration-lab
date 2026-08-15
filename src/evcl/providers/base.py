@@ -91,6 +91,32 @@ class Provider(abc.ABC):
     def _call(self, pin: EndpointPin, email: str) -> dict[str, Any]:
         """Perform the request and return the decoded JSON body."""
 
+    def _assert_requested_mode(self, pin, payload: dict) -> None:
+        """Catch a provider quietly serving a weaker check than the one asked for.
+
+        Reoon defaults to `quick`, which its own docs say marks "all emails
+        including non-existing ones from that domain" as valid. Asking for
+        `power` and silently receiving `quick` would produce confident false
+        positives at scale, and every downstream number would be wrong while
+        every gate reported healthy.
+
+        Only fires when the request asked for a mode and the response echoes
+        one back, so providers without modes are unaffected.
+        """
+        requested = getattr(self, "extra_params", {}).get("mode")
+        if not requested:
+            return
+        for field in ("verification_mode", "mode"):
+            got = payload.get(field)
+            if got is not None and str(got).strip().lower() != requested.lower():
+                raise PinViolation(
+                    f"{self.name}: requested mode={requested!r} but the response "
+                    f"reports {field}={got!r}. The provider served a different "
+                    f"check than the one asked for. Refusing the verdict."
+                )
+            if got is not None:
+                return
+
     def _billable(self, canonical: str) -> float:
         """Some providers bill only when they resolve something."""
         if self.cfg.charges_only_on_hit and canonical in {ERROR, "unknown"}:
@@ -121,6 +147,7 @@ class Provider(abc.ABC):
             try:
                 payload = self._call(pin, email)
                 pin.assert_response_shape(payload)          # the silent-200 catch
+                self._assert_requested_mode(pin, payload)   # the silent-downgrade catch
                 raw = payload.get(pin.label_field)
                 canonical = self.labels.to_canonical(self.name, raw)
                 rec = LedgerRecord(

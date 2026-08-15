@@ -39,6 +39,23 @@ providers:
     pricing_checked_on: "UNVERIFIED"
     enabled: true             # endpoint pinned 2026-08-15
 
+  reoon:
+    # Free tier: 100 credits on signup, up to 600/month, no card. A pilot of
+    # this size costs nothing, so 0.0 is the honest figure here rather than a
+    # list price nobody is paying.
+    cost_per_call_usd: 0.0
+    charges_only_on_hit: false
+    role: primary
+    env_var: REOON_API_KEY
+    # Power mode only. Quick mode reports non-existent addresses as valid.
+    extra_params:
+      mode: power
+    # Power mode can take from seconds to over a minute.
+    timeout_s: 90.0
+    pricing_source: "https://emailverifier.reoon.com/"
+    pricing_checked_on: "2026-08-15 (free tier)"
+    enabled: true
+
   kitt:
     cost_per_call_usd: 0.0015
     charges_only_on_hit: false

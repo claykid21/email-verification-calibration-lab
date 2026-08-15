@@ -64,6 +64,29 @@ providers:
     # HOLD, so the distinction costs nothing and keeps the ledger truthful.
     error: unknown
 
+  # ---- PINNED from the live reference, 2026-08-15 ------------------------
+  # Reoon POWER mode only. Quick mode is banned in the pin; see the note there.
+  reoon:
+    safe: valid
+    invalid: invalid
+    # Mailbox exists but is switched off. Not deliverable, so REJECT.
+    disabled: invalid
+    # Send-safety mapping, not an existence claim -- same reasoning as
+    # MillionVerifier's `disposable`.
+    disposable: invalid
+    # Sending to a spam trap is worse than bouncing: it is the fastest route to
+    # a blocklist. REJECT, never HOLD.
+    spamtrap: invalid
+    catch_all: catch_all
+    # The mailbox is real but currently cannot accept mail, so a send bounces
+    # today and might not tomorrow. Neither valid nor invalid: HOLD.
+    inbox_full: unknown
+    # Deliverable, but not a person -- info@, sales@, support@. Held for a
+    # human decision rather than auto-routed into a send. Mapping this to
+    # valid would quietly fill a cold campaign with shared mailboxes.
+    role_account: unknown
+    unknown: unknown
+
   # ---- Real providers: EMPTY until their references are pinned -----------
   #
   # These previously carried guessed mappings, including `risky -> catch_all`.

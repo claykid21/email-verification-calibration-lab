@@ -111,6 +111,30 @@ providers:
               is necessary and not sufficient -- the pin is only confirmed once
               a real call has returned a real body."
 
+  reoon:
+    verify:
+      method: GET
+      url: "https://emailverifier.reoon.com/api/v1/verify"
+      auth_header: "key"          # query parameter, like MillionVerifier
+      request_fields: ["email", "key", "mode"]
+      # `verification_mode` is pinned deliberately. The API defaults to quick
+      # mode, and quick mode is documented as marking "all emails including
+      # non-existing ones from that domain" as valid. Asking for power and
+      # silently receiving quick would produce confident false positives at
+      # scale -- so the response has to prove which mode actually ran, and
+      # providers/base checks it.
+      response_fields: ["email", "status", "verification_mode"]
+      label_field: "status"
+      doc_url: "https://www.reoon.com/articles/api-documentation-of-reoon-email-verifier/"
+      doc_sha256: "read-2026-08-15-not-hashed"
+      pinned_on: "2026-08-15"
+      notes: "POWER MODE ONLY. mode=quick is BANNED: it does not check inbox
+              status and reports non-existent addresses at a good domain as
+              valid. Power status values: safe / invalid / disabled /
+              disposable / inbox_full / catch_all / role_account / spamtrap /
+              unknown. Power mode can take from seconds to over a minute, so
+              timeout_s is raised to 90."
+
   # ---- Real providers: UNPINNED until a human reads the reference ---------
   kitt:
     verify:

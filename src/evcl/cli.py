@@ -72,8 +72,10 @@ def _live_stack(ledger: Ledger, labels: LabelMap, pins: PinRegistry,
         built.append(HttpProvider(
             ProviderConfig(name=name,
                            cost_per_call_usd=float(c["cost_per_call_usd"]),
-                           charges_only_on_hit=bool(c.get("charges_only_on_hit", False))),
+                           charges_only_on_hit=bool(c.get("charges_only_on_hit", False)),
+                           timeout_s=float(c.get("timeout_s", 20.0))),
             pins, labels, ledger, budget_usd=budget, env_var=c["env_var"],
+            extra_params={k: str(v) for k, v in (c.get("extra_params") or {}).items()},
         ))
     return built
 
