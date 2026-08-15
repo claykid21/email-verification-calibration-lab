@@ -43,21 +43,22 @@ providers:
     risky: catch_all
     unknown: unknown
 
-  kitt:
-    valid: valid
-    invalid: invalid
-    valid_risk: catch_all
-    unknown: unknown
+  # ---- Real providers: EMPTY until their references are pinned -----------
+  #
+  # These previously carried guessed mappings, including `risky -> catch_all`.
+  # That is the same fault as inventing an endpoint, one layer down: `risky`
+  # means different things at different vendors -- spam trap, disposable
+  # address, role account, greylisted -- and only some of those are catch-all.
+  # Mapping the wrong one to catch_all misroutes rows; mapping it to valid
+  # sends to them.
+  #
+  # Empty is safe by construction: normalize.py sends unmapped statuses to
+  # `unknown`, which routes HOLD. So an unpinned provider costs coverage and
+  # can never cost deliverability.
+  #
+  # Fill each from the provider's own status reference, in the same sitting as
+  # its endpoint pin, and record the doc URL you read it from.
 
-  leadmagic:
-    valid: valid
-    invalid: invalid
-    catch_all: catch_all
-    valid_catch_all: catch_all
-    unknown: unknown
-
-  bounceban:
-    deliverable: valid
-    undeliverable: invalid
-    unknown: unknown
-    risky: catch_all
+  kitt: {}          # doc: https://trykitt.ai/  -- statuses not yet read
+  leadmagic: {}     # doc: https://leadmagic.io/ -- statuses not yet read
+  bounceban: {}     # doc: https://bounceban.com/ -- statuses not yet read
