@@ -96,6 +96,24 @@ def run(
 ) -> RunResult:
     emails = list(emails)
 
+    # Gate 4's independence assumption, enforced rather than documented.
+    #
+    # Measured 2026-08-15: this provider serves a cached domain-level verdict.
+    # Re-querying it minutes after the domain's real behaviour changed returned
+    # the stale answer, including for addresses it had never seen. So a
+    # same-provider re-check is not a second opinion -- it can be the first
+    # answer served twice, and the gate would report agreement while proving
+    # only that a cache is consistent with itself.
+    if escalation is not None:
+        clash = {p.name for p in primaries} & {escalation.name}
+        if clash:
+            raise ValueError(
+                f"Escalation provider {clash} is also a primary. Gate 4 needs "
+                f"evidence from a source the first pass did not use; the same "
+                f"provider queried twice may return a cached verdict. See "
+                f"FINDINGS.md, Finding 2."
+            )
+
     # --- primaries ---------------------------------------------------------
     per_email: dict[str, dict[str, str]] = {}
     for email in emails:

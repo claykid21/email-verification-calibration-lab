@@ -73,3 +73,20 @@ def test_missing_credential_exits_2_not_0(capsys, monkeypatch, tmp_path):
                  "--limit", "1"])
     assert code == 2
     assert "not set" in capsys.readouterr().err
+
+
+def test_escalation_provider_may_not_also_be_a_primary():
+    """Gate 4 needs a source the first pass did not use.
+
+    Measured: this provider serves a cached domain-level verdict, so querying
+    it twice can return the same answer wearing different clothes. See
+    FINDINGS.md, Finding 2.
+    """
+    from evcl.io.ledger import Ledger
+    from evcl.pipeline import run
+
+    class Fake:
+        def __init__(self, name): self.name = name
+
+    with pytest.raises(ValueError, match="also a primary"):
+        run([], [Fake("kitt")], Fake("kitt"), Ledger("runs/_t/ledger.jsonl"), None)
