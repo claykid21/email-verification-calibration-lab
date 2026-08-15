@@ -43,6 +43,27 @@ providers:
     risky: catch_all
     unknown: unknown
 
+  # ---- PINNED from the live reference, 2026-08-15 ------------------------
+  # Source: help.millionverifier.com/email-verification/email-verification-results
+  # The vendor's own three-way grouping is GOOD = ok; BAD = invalid,
+  # disposable; RISKY = catch_all, unknown. That maps cleanly onto this
+  # project's canonical set.
+  millionverifier:
+    ok: valid
+    invalid: invalid
+    # `disposable` is a send-safety mapping, not an existence claim: the
+    # mailbox may well exist, on a throwaway provider. The docs call these
+    # "bad emails... NOT SAFE to send", and REJECT is the right route. Noted
+    # because canonical `invalid` elsewhere means "no such mailbox".
+    disposable: invalid
+    catch_all: catch_all
+    unknown: unknown
+    # The API can return result="error" alongside its separate `error` field.
+    # Mapped to unknown, not to canonical `error`, because canonical `error`
+    # is reserved for transport and contract failures on our side. Both route
+    # HOLD, so the distinction costs nothing and keeps the ledger truthful.
+    error: unknown
+
   # ---- Real providers: EMPTY until their references are pinned -----------
   #
   # These previously carried guessed mappings, including `risky -> catch_all`.

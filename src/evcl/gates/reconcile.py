@@ -25,6 +25,7 @@ class Reconciliation:
     input_rows: int
     disposition_counts: dict[str, int] = field(default_factory=dict)
     duplicates_dropped: int = 0
+    verdicts_obtained: int = -1     # -1 = not supplied by the caller
 
     @property
     def accounted(self) -> int:
@@ -48,8 +49,19 @@ class Reconciliation:
         return max(0, self.accounted - self.input_rows)
 
     @property
+    def total_failure(self) -> bool:
+        """No address reached any verdict, on a run that had addresses.
+
+        Every row lands in HOLD, every bucket balances, and the arithmetic is
+        perfect -- so without this the gate reported ok on a run where nothing
+        was verified at all. A pipeline that answered nothing has not passed;
+        it has failed in the one way that happens to reconcile.
+        """
+        return self.verdicts_obtained == 0 and self.input_rows > 0
+
+    @property
     def ok(self) -> bool:
-        return self.accounted == self.input_rows
+        return self.accounted == self.input_rows and not self.total_failure
 
     @property
     def send_ready(self) -> int:
@@ -75,6 +87,11 @@ class Reconciliation:
                 f"{'':<22}cause: {self.unaccounted:,} row(s) entered and reached no "
                 f"terminal disposition"
             )
+        if self.total_failure:
+            lines.append(
+                f"{'':<22}cause: 0 of {self.input_rows:,} address(es) reached a verdict. "
+                f"Every provider call failed -- check credentials and connectivity."
+            )
         if self.over_accounted:
             lines.append(
                 f"{'':<22}cause: {self.over_accounted:,} row(s) double-counted. "
@@ -83,10 +100,17 @@ class Reconciliation:
         return "\n".join(lines)
 
 
-def reconcile(input_rows: int, dispositions: list[str], duplicates_dropped: int = 0) -> Reconciliation:
-    """Every input row must appear in exactly one terminal bucket."""
+def reconcile(input_rows: int, dispositions: list[str], duplicates_dropped: int = 0,
+              verdicts_obtained: int = -1) -> Reconciliation:
+    """Every input row must appear in exactly one terminal bucket.
+
+    `verdicts_obtained` is the number of addresses that got a real answer from
+    at least one provider. Supplying it enables the total-failure check; pass
+    -1 to skip it (the default, for callers that only have dispositions).
+    """
     return Reconciliation(
         input_rows=input_rows,
         disposition_counts=dict(Counter(dispositions)),
         duplicates_dropped=duplicates_dropped,
+        verdicts_obtained=verdicts_obtained,
     )

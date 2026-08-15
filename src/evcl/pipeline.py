@@ -27,7 +27,7 @@ from .gates.classify_check import ClassifyCheck, classify_check, draw_sample
 from .gates.reconcile import Reconciliation, reconcile
 from .io.csvio import CsvStats, count_records, read_rows
 from .io.ledger import Ledger
-from .normalize import CATCH_ALL, LabelMap
+from .normalize import CATCH_ALL, ERROR, UNKNOWN, LabelMap
 from .permute import permutations
 from .providers.base import BudgetExceeded, Provider
 from .route import HOLD, READY, Decision, decide
@@ -168,6 +168,13 @@ def run(
         input_rows=len(emails) + duplicates_dropped,
         dispositions=[d.disposition for d in final],
         duplicates_dropped=duplicates_dropped,
+        # Addresses where at least one provider actually answered. Without
+        # this, a run in which every call failed reconciles perfectly (all
+        # HOLD) and reports ok.
+        verdicts_obtained=sum(
+            1 for d in final
+            if any(l not in {ERROR, UNKNOWN} for l in d.canonical_labels.values())
+        ),
     )
 
     cls_gate = classify_check(ready, strict_for(final, strict, ledger),

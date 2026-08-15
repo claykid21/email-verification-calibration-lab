@@ -31,6 +31,14 @@ class BudgetExceeded(Exception):
     """The run hit its spend ceiling and stopped on purpose."""
 
 
+class MissingCredential(Exception):
+    """No API key in the environment for a provider about to be called.
+
+    Defined here rather than in http.py so base.verify() can special-case it
+    without importing its own subclass.
+    """
+
+
 class EndpointContractBroken(Exception):
     """Contract violations crossed the threshold: treat as a moved endpoint.
 
@@ -129,6 +137,13 @@ class Provider(abc.ABC):
                 self.ledger.append(rec)                     # on disk before returning
                 self._consecutive_violations = 0
                 return rec
+
+            except MissingCredential:
+                # A config error, not a transient one. Retrying with backoff
+                # would burn the retry budget and then record an error row,
+                # which the gates read as "no verdict" -- so a run with no key
+                # at all reported gates passed, exit 0. Abort instead.
+                raise
 
             except PinViolation as exc:
                 # Never retried. Hammering an endpoint that moved just spends

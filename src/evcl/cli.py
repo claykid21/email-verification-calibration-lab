@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as _dt
+import os
 import sys
 from pathlib import Path
 
@@ -23,8 +24,9 @@ from .io.ledger import Ledger
 from .metrics import TruthUnavailable, accuracy_metrics, observational_metrics
 from .normalize import LabelMap
 from .pipeline import candidates_from_csv, run
-from .providers.base import ProviderConfig
+from .providers.base import EndpointContractBroken, MissingCredential, ProviderConfig
 from .providers.fixture import FixtureProvider
+from .providers.http import HttpProvider
 from .report import render
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +36,46 @@ RUNS = ROOT / "runs"
 
 def _load_cfg() -> dict:
     return yaml.safe_load((CONFIG / "providers.yaml").read_text(encoding="utf-8")) or {}
+
+
+def _load_env() -> None:
+    """Read .env into the environment. Values are never printed or logged."""
+    p = ROOT / ".env"
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        if v and k not in os.environ:
+            os.environ[k] = v
+
+
+def _live_stack(ledger: Ledger, labels: LabelMap, pins: PinRegistry,
+                budget: float, names: list[str]):
+    """Build real HTTP providers. Gate 1 refuses unpinned ones here, not later."""
+    _load_env()
+    cfg = _load_cfg()["providers"]
+    built = []
+    for name in names:
+        c = cfg.get(name)
+        if c is None:
+            raise SystemExit(f"No config block for provider '{name}'.")
+        if not c.get("enabled"):
+            raise SystemExit(
+                f"Provider '{name}' is not enabled. Pin its endpoint from the vendor "
+                f"doc, fill config/label_map.yaml, then set enabled: true."
+            )
+        pins.get(name, "verify")        # raises PinViolation if unpinned/stale
+        built.append(HttpProvider(
+            ProviderConfig(name=name,
+                           cost_per_call_usd=float(c["cost_per_call_usd"]),
+                           charges_only_on_hit=bool(c.get("charges_only_on_hit", False))),
+            pins, labels, ledger, budget_usd=budget, env_var=c["env_var"],
+        ))
+    return built
 
 
 def _fixture_stack(ledger: Ledger, labels: LabelMap, pins: PinRegistry, budget: float):
@@ -60,7 +102,8 @@ def _fixture_stack(ledger: Ledger, labels: LabelMap, pins: PinRegistry, budget: 
     return primaries, esc
 
 
-def _emit(result, truth: dict[str, str] | None, labels: LabelMap, out_dir: Path) -> int:
+def _emit(result, truth: dict[str, str] | None, labels: LabelMap, out_dir: Path,
+          *, mode: str = "fixture") -> int:
     obs = observational_metrics(list(result.ledger.read()), result.decisions)
     acc = None
     if truth:
@@ -82,7 +125,7 @@ def _emit(result, truth: dict[str, str] | None, labels: LabelMap, out_dir: Path)
     md = render(obs=obs, acc=acc, reconciliation=result.reconciliation,
                 classify=result.classify, stats=result.stats,
                 escalated=result.escalated, unmapped=labels.unmapped_seen(),
-                blocked=result.blocked)
+                blocked=result.blocked, mode=mode)
     (out_dir / "report.md").write_text(md, encoding="utf-8")
 
     with (out_dir / "decisions.csv").open("w", encoding="utf-8", newline="") as fh:
@@ -166,16 +209,38 @@ def cmd_verify(args) -> int:
     labels = LabelMap(CONFIG / "label_map.yaml")
     emails, dupes, stats = candidates_from_csv(args.input, max_variants=args.max_variants)
 
+    if args.limit:
+        # Pilot before volume. Ten rows, priced, before four thousand.
+        emails = emails[: args.limit]
+
     run_dir = RUNS / _dt.datetime.now().strftime("%Y%m%dT%H%M%S")
     ledger = Ledger(run_dir / "ledger.jsonl")
     cfg = _load_cfg()["run"]
-    primaries, esc = _fixture_stack(ledger, labels, pins, float(cfg["budget_usd"]))
+    budget = args.budget if args.budget is not None else float(cfg["budget_usd"])
+
+    if args.live:
+        if not args.providers:
+            raise SystemExit("--live requires --providers, e.g. --providers millionverifier")
+        primaries = _live_stack(ledger, labels, pins, budget, args.providers)
+        esc = None          # no escalation provider pinned yet
+        mode = "live"
+        est = len(emails) * len(primaries) * max(
+            float(_load_cfg()["providers"][n]["cost_per_call_usd"]) for n in args.providers)
+        print(f"LIVE run: {len(emails):,} address(es) x {len(primaries)} provider(s). "
+              f"Budget ${budget:.4f}, worst-case estimate ${est:.4f}.")
+        if len(primaries) < 2:
+            print("NOTE: one provider only. Disagreement rate is not computable "
+                  "with a single opinion, and Gate 4 has no independent source, "
+                  "so it will report no_strict_evidence_available.")
+    else:
+        primaries, esc = _fixture_stack(ledger, labels, pins, budget)
+        mode = "fixture"
 
     result = run(emails, primaries, esc, ledger, labels,
                  sample_rate=float(cfg["classify_sample_rate"]),
                  threshold=float(cfg["classify_threshold"]),
                  duplicates_dropped=dupes, stats=stats)
-    return _emit(result, None, labels, run_dir)
+    return _emit(result, None, labels, run_dir, mode=mode)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -188,12 +253,30 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("verify", help="run a real list (disagreement + coverage only)")
     v.add_argument("input")
     v.add_argument("--max-variants", type=int, default=3)
+    # Fixture is the default on purpose. Spending money must be something you
+    # asked for explicitly, never something a forgotten flag does for you.
+    v.add_argument("--live", action="store_true",
+                   help="call real provider APIs (spends credits)")
+    v.add_argument("--providers", nargs="+", metavar="NAME",
+                   help="provider names for --live, e.g. millionverifier")
+    v.add_argument("--limit", type=int, default=None,
+                   help="cap addresses; use --limit 10 to pilot before volume")
+    v.add_argument("--budget", type=float, default=None,
+                   help="hard spend ceiling in USD for this run")
 
     p = sub.add_parser("pins", help="Gate 1 status")
     p.add_argument("--check", action="store_true")
 
     args = ap.parse_args(argv)
-    return {"calibrate": cmd_calibrate, "verify": cmd_verify, "pins": cmd_pins}[args.cmd](args)
+    handler = {"calibrate": cmd_calibrate, "verify": cmd_verify, "pins": cmd_pins}[args.cmd]
+    try:
+        return handler(args)
+    except (MissingCredential, EndpointContractBroken, PinViolation) as exc:
+        # Config and contract faults get one clear line and exit 2, not a
+        # traceback. They are expected failure modes with a known remedy, and
+        # a stack trace buries the remedy under noise.
+        print(f"\nBLOCKED: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

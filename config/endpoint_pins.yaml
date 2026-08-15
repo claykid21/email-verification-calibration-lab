@@ -71,6 +71,35 @@ providers:
               ('verdict'), so a pin borrowed from a primary would fail the
               response-shape check -- which is the intended behaviour."
 
+  # ---- PINNED from the live reference, 2026-08-15 --------------------------
+  millionverifier:
+    verify:
+      method: GET
+      url: "https://api.millionverifier.com/api/v3"
+      # Auth is a QUERY PARAMETER named `api`, not a header. This is exactly
+      # the kind of detail a model gets wrong by defaulting to
+      # `Authorization: Bearer` -- which would return 200 with an error body.
+      # `auth_header` appearing in request_fields is how http.py knows to send
+      # it as a param.
+      auth_header: "api"
+      request_fields: ["api", "email", "timeout"]
+      # Deliberately a subset of the documented response. The full body also
+      # returns quality, subresult, free, role, didyoumean, credits,
+      # executiontime, error and livemode. Only the three the verdict actually
+      # depends on are pinned; requiring all twelve would fail the shape check
+      # on a legitimate response that omits an optional field.
+      response_fields: ["email", "result", "resultcode"]
+      label_field: "result"
+      doc_url: "https://developer.millionverifier.com/"
+      doc_sha256: "read-2026-08-15-not-hashed"
+      pinned_on: "2026-08-15"
+      notes: "Result values read from
+              https://help.millionverifier.com/email-verification/email-verification-results
+              -- ok / invalid / disposable / catch_all / unknown. Docs classify
+              catch_all and unknown as RISKY, explicitly not safe to send,
+              which matches this project's routing. `timeout` is optional
+              (2-60s, default 20)."
+
   # ---- Real providers: UNPINNED until a human reads the reference ---------
   kitt:
     verify:

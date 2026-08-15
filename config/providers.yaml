@@ -26,6 +26,19 @@ providers:
     charges_only_on_hit: true
     role: primary
 
+  millionverifier:
+    # UNVERIFIED THIS SESSION. Two conflicting figures are in circulation
+    # (~$37/10k = $0.0037, and a $1/1k = $0.001 listing elsewhere). The higher
+    # one is used so a pilot cannot under-budget. Confirm on the live pricing
+    # page before quoting any cost-per-row to anyone.
+    cost_per_call_usd: 0.0037
+    charges_only_on_hit: false
+    role: primary
+    env_var: MILLIONVERIFIER_API_KEY
+    pricing_source: "https://www.millionverifier.com/pricing"
+    pricing_checked_on: "UNVERIFIED"
+    enabled: true             # endpoint pinned 2026-08-15
+
   kitt:
     cost_per_call_usd: 0.0015
     charges_only_on_hit: false
