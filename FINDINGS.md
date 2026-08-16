@@ -184,7 +184,10 @@ standard that settles it — an address we know does not exist, reported as safe
 
 **Routing.** `decide()` dropped `unknown` before counting, so one provider's
 `valid` beside the only other's abstention read as "unanimous valid" and routed
-**READY**. The invented address reached the send list. One opinion is not
+**READY**. The invented address was routed READY in `decisions.csv`; Gate 4 then
+failed with `no_strict_evidence_available`, the run exited 2, and **no
+`send_ready.csv` was written**. The routing defect was caught by the next gate,
+not by the router — one layer failed and the layer after it held. One opinion is not
 agreement; when a second provider was asked and withheld, at least two must
 answer. Now `uncorroborated_valid`, and the reason names which provider
 abstained. Re-run confirms: all seven HOLD, zero false positives exported.

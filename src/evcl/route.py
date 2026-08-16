@@ -83,8 +83,9 @@ def decide(email: str, labels: dict[str, str], *, escalated: bool = False) -> De
         # returned `ok` while Reoon returned `unknown` with is_safe_to_send
         # false, having detected a forwarding setup and declined to probe.
         # The old rule dropped `unknown` before counting, so a single valid
-        # beside an abstention read as "unanimous" and routed READY. A
-        # non-existent address reached the send file.
+        # beside an abstention read as "unanimous" and routed READY. Gate 4
+        # then blocked the export (exit 2) and no send file was written, so
+        # the non-existent address never left this layer.
         #
         # One provider saying yes while the only other says "I cannot tell"
         # is not agreement. It is one opinion. When more than one provider was

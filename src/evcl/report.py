@@ -82,9 +82,11 @@ def render(
     add(f"- Catch-all rate: {obs.catch_all_rate:.1%}")
     add(f"- Unknown rate: {obs.unknown_rate:.1%}")
     add(f"- Transport/contract error rate: {obs.error_rate:.1%}")
-    add(f"- Coverage (reached a verdict): {obs.coverage:.1%}")
-    add(f"- Total spend: ${obs.cost_usd:.4f}")
-    add(f"- **Cost per completed classification: ${obs.cost_per_completed_classification:.5f}**")
+    add(f"- Provider-verdict coverage (a provider answered): {obs.coverage:.1%}")
+    add(f"- Estimated list-price cost: ${obs.cost_usd:.4f} "
+        f"(${obs.cost_per_completed_classification:.5f} per completed classification)")
+    add("  _Calculated as list price x call count. No provider has been observed "
+        "decrementing a credit balance, so this is an estimate, not observed spend._")
     add(f"- Latency: median {obs.median_latency_ms:.0f} ms, p95 {obs.p95_latency_ms:.0f} ms")
     add("")
     add("Routing:")
@@ -130,7 +132,9 @@ def render(
     add("- Pattern ordering in the permutation generator is a prior about naming "
         "conventions, not a measurement.")
     add("- Provider pricing is quoted from vendor pages on the date in "
-        "`config/providers.yaml`. Cost per completed classification above is measured.")
+        "`config/providers.yaml`. The cost figures above are that list price "
+        "multiplied by call count. Actual credits consumed have not been "
+        "observed, so no cost figure here is measured spend.")
     if unmapped:
         add(f"- **{len(unmapped)} unmapped provider status value(s) seen** and routed to "
             f"`unknown`: {unmapped}. Add them to `config/label_map.yaml`.")
